@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Signing material: never commit (the repository is public)
+*.p12
+*.key
+*.cer
+*.csr
+*.pem
+*.mobileprovision
+*.b64

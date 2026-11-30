@@ -1,0 +1,65 @@
+# Builds an unsigned .ipa of Fotoshare Reader, to install with AltStore (free Apple ID).
+# Same approach as the Saver: see fotoshare_mobilesaver/docs/ios-altstore.md.
+#
+# Runs only when started by hand or by pushing a tag like "ios-v1.0.0".
+
+name: iOS build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["ios-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Use the newest installed Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get packages and run tests
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Compile without signing
+        run: |
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          # Package as an unsigned .ipa. AltStore signs it with a free Apple ID when installing.
+          mkdir -p build/unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/unsigned/Payload/
+          (cd build/unsigned && zip -qry fotoshare_reader_unsigned.ipa Payload)
+          ls -la build/unsigned/fotoshare_reader_unsigned.ipa
+          echo "::notice::Unsigned .ipa built. Install it with AltStore; it can't be installed directly."
+
+      - name: Upload unsigned ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: fotoshare-reader-ios-unsigned-${{ github.run_number }}
+          path: build/unsigned/fotoshare_reader_unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
