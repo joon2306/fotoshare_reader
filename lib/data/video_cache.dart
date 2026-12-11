@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'models.dart';
 import 'format.dart';
 import 'native_platform.dart';
+import 'server_client.dart';
 
 /// A video kept on the Reader device so it can be sent by AirDrop at once.
 class CachedVideo {
@@ -254,7 +255,8 @@ class VideoCache extends ChangeNotifier {
     cancel?._attach(client);
     try {
       Future<http.StreamedResponse> fetch() {
-        final request = http.Request('GET', source);
+        final request = http.Request('GET', source)
+          ..headers.addAll(ServerClient.appHeaders);
         if (resumeFrom > 0) request.headers['Range'] = 'bytes=$resumeFrom-';
         return client.send(request).timeout(const Duration(seconds: 30));
       }
@@ -366,6 +368,7 @@ class VideoCache extends ChangeNotifier {
   Future<String?> _probeMediaType(http.Client client, Uri source) async {
     try {
       final request = http.Request('GET', source)
+        ..headers.addAll(ServerClient.appHeaders)
         ..headers['Range'] = 'bytes=0-0';
       final response = await client
           .send(request)

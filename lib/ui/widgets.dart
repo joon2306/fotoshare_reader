@@ -67,6 +67,7 @@ class VideoThumb extends StatelessWidget {
     final server = app.server;
     return Image.network(
       uri.toString(),
+      headers: ServerClient.appHeaders,
       fit: fit,
       gaplessPlayback: true,
       errorBuilder: (context, error, stack) {

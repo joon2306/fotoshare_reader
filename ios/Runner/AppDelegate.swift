@@ -44,6 +44,8 @@ import Darwin
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let arguments = call.arguments as? [String: Any]
     switch call.method {
+    case "appVersion":
+      result(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
     case "discoverServer":
       guard let serverId = arguments?["serverId"] as? String, !serverId.isEmpty else {
         result(nil)

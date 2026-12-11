@@ -85,7 +85,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _showPlaybackFailure();
         return;
       }
-      controller = VideoPlayerController.networkUrl(uri);
+      controller = VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: ServerClient.appHeaders,
+      );
     }
 
     try {

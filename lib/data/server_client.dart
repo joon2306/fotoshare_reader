@@ -53,6 +53,16 @@ class ServerClient {
   }) : _http = httpClient ?? http.Client();
 
   static const _timeout = Duration(seconds: 15);
+  static const _appId = 'fotoshare_reader';
+  static Map<String, String> _appHeaders = const {
+    'X-Fotoshare-App': '$_appId/unknown',
+  };
+
+  static Map<String, String> get appHeaders => _appHeaders;
+
+  static void setAppVersion(String version) {
+    _appHeaders = Map.unmodifiable({'X-Fotoshare-App': '$_appId/$version'});
+  }
 
   final Uri address;
 
@@ -70,7 +80,10 @@ class ServerClient {
     final client = httpClient ?? http.Client();
     try {
       final response = await client
-          .get(address.replace(pathSegments: ['api', 'health']))
+          .get(
+            address.replace(pathSegments: ['api', 'health']),
+            headers: appHeaders,
+          )
           .timeout(const Duration(seconds: 3));
       return response.statusCode == 200;
     } catch (_) {
@@ -91,8 +104,9 @@ class ServerClient {
       final response = await client
           .post(
             code.address.replace(pathSegments: ['api', 'pair']),
-            headers: {'Content-Type': 'application/json'},
+            headers: {...appHeaders, 'Content-Type': 'application/json'},
             body: jsonEncode({
+              'app': _appId,
               'deviceName': deviceName,
               'pairingToken': code.token,
             }),
@@ -119,6 +133,7 @@ class ServerClient {
       .replace(pathSegments: ['api', ...segments], queryParameters: query);
 
   Map<String, String> get _authHeaders => {
+    ...appHeaders,
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
@@ -187,6 +202,15 @@ class ServerClient {
     throw _responseError(response.statusCode, _errorText(response));
   });
 
+  /// Reports a completed share. If the video is gone, there is nothing to update.
+  Future<void> markShared(String videoId) => _observe(() async {
+    final response = await _http
+        .post(_api(['videos', videoId, 'shared']), headers: _authHeaders)
+        .timeout(const Duration(seconds: 3));
+    if (response.statusCode == 204 || response.statusCode == 404) return;
+    throw _responseError(response.statusCode, _errorText(response));
+  });
+
   Future<List<RecorderStatus>> recorderStatuses() async {
     final body = await _get(_api(['devices', 'status']));
     return [
@@ -231,6 +255,7 @@ class ServerClient {
   /// Probes one byte so a playback error only counts as missing on HTTP 404.
   Future<bool> videoIsMissing(String streamPath) => _observe(() async {
     final request = http.Request('GET', address.resolve(streamPath))
+      ..headers.addAll(appHeaders)
       ..headers['Range'] = 'bytes=0-0';
     final response = await _http.send(request).timeout(_timeout);
     // Cancel rather than downloading the video if the server ignores Range.

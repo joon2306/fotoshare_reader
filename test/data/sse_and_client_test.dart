@@ -173,6 +173,7 @@ void main() {
           code: code,
           deviceName: 'Reader iOS',
           httpClient: MockClient((request) async {
+            expect(request.headers['X-Fotoshare-App'], startsWith('fotoshare_reader/'));
             sent = jsonDecode(request.body) as Map<String, dynamic>;
             return http.Response(
               jsonEncode({
@@ -184,7 +185,11 @@ void main() {
             );
           }),
         );
-        expect(sent, {'deviceName': 'Reader iOS', 'pairingToken': 'pt'});
+        expect(sent, {
+          'app': 'fotoshare_reader',
+          'deviceName': 'Reader iOS',
+          'pairingToken': 'pt',
+        });
         expect(device.token, 'dt');
         expect(device.serverId, 'sid');
       },

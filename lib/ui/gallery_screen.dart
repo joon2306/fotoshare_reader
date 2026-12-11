@@ -328,7 +328,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (id is! String) return;
     if (message['type'] == 'deleted') {
       _removeIds({id});
-    } else if (message['type'] == 'added') {
+    } else if (message['type'] == 'added' || message['type'] == 'updated') {
       unawaited(_refresh(reset: false, showSpinner: false));
     }
   }

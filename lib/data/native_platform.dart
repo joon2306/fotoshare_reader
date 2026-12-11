@@ -12,6 +12,16 @@ enum ShareOutcome { sent, notSent, help }
 class NativePlatform {
   static const _channel = MethodChannel('com.fotoshare.reader/platform');
 
+  Future<String> appVersion() async {
+    try {
+      return await _channel.invokeMethod<String>('appVersion') ?? 'unknown';
+    } on MissingPluginException {
+      return 'unknown';
+    } on PlatformException {
+      return 'unknown';
+    }
+  }
+
   /// Finds the booth server on the local network by its Bonjour service and
   /// server id. Returns its `http://address:port`, or null if it was not found.
   Future<String?> discoverServer(String serverId) async {

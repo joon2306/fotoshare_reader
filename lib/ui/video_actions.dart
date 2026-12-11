@@ -116,6 +116,7 @@ Future<void> _sendWithAirDrop(
   );
   unawaited(navigator.push(dialog).whenComplete(cancel.cancel));
 
+  final serverId = app.booth.serverId;
   final cached = <CachedVideo>[];
   var source = app.server;
   try {
@@ -174,7 +175,11 @@ Future<void> _sendWithAirDrop(
   }
 
   if (outcome == ShareOutcome.sent) {
-    await app.cache.markSent(cached.map((e) => e.video.id));
+    final ids = cached.map((entry) => entry.video.id);
+    await Future.wait([
+      app.reportShared(serverId, ids),
+      app.cache.markSent(ids),
+    ]);
     if (messenger.mounted) {
       messenger.showSnackBar(const SnackBar(content: Text('Sent')));
     }

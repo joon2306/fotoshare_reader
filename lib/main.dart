@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app/app_model.dart';
 import 'data/native_platform.dart';
 import 'data/recorder_monitor.dart';
+import 'data/server_client.dart';
 import 'data/settings_store.dart';
 import 'data/video_cache.dart';
 import 'ui/events_screen.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final support = await getApplicationSupportDirectory();
   final native = NativePlatform();
+  ServerClient.setAppVersion(await native.appVersion());
   final app = AppModel(
     settings: SettingsStore(),
     native: native,

@@ -75,6 +75,35 @@ class SettingsStore {
     return load();
   }
 
+  // Separate entries keep an enqueue from overwriting acknowledgements for other videos.
+  String _sharePrefix(String serverId) => 'share.pending.${Uri.encodeComponent(serverId)}.';
+
+  Future<void> enqueueShares(String serverId, Iterable<String> videoIds) async {
+    final prefs = await SharedPreferences.getInstance();
+    final prefix = _sharePrefix(serverId);
+    await Future.wait(videoIds.toSet().map((id) async {
+      if (!await prefs.setBool('$prefix$id', true)) {
+        throw StateError('Could not save a share report.');
+      }
+    }));
+  }
+
+  Future<List<String>> pendingShares(String serverId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final prefix = _sharePrefix(serverId);
+    return [
+      for (final key in prefs.getKeys())
+        if (key.startsWith(prefix)) key.substring(prefix.length),
+    ];
+  }
+
+  Future<void> removeShare(String serverId, String videoId) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.remove('${_sharePrefix(serverId)}$videoId')) {
+      throw StateError('Could not remove a sent share report.');
+    }
+  }
+
   Future<BoothSettings> clearPairing() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_addressKey);

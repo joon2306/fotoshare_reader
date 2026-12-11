@@ -54,6 +54,39 @@ void main() {
     );
   }
 
+  test('retried share reports stay queued across Reader restarts', () async {
+    await settings.enqueueShares('booth', ['clip-a', 'clip-b']);
+    await settings.enqueueShares('another-booth', ['clip-other']);
+
+    var available = false;
+    final sent = <String>[];
+    http.Response respond(http.Request request) {
+      if (request.url.path.endsWith('/shared')) {
+        if (!available) return http.Response('', 503);
+        expect(request.method, 'POST');
+        expect(request.headers['Authorization'], 'Bearer reader');
+        sent.add(request.url.pathSegments[2]);
+        return http.Response('', 204);
+      }
+      return http.Response('{"recorders":[]}', 200);
+    }
+
+    final first = model(respond);
+    await first.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(await settings.pendingShares('booth'), unorderedEquals(['clip-a', 'clip-b']));
+    first.dispose();
+
+    available = true;
+    final second = model(respond);
+    addTearDown(second.dispose);
+    await second.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(sent, unorderedEquals(['clip-a', 'clip-b']));
+    expect(await settings.pendingShares('booth'), isEmpty);
+    expect(await settings.pendingShares('another-booth'), ['clip-other']);
+  });
+
   test('failure bursts share one discovery and move guest links to the new address', () async {
     var unavailable = false;
     final discovery = Completer<String?>();

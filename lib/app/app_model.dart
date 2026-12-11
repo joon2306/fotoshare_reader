@@ -36,6 +36,10 @@ class AppModel extends ChangeNotifier {
   Future<void>? _connection;
   AppLifecycleListener? _lifecycle;
   Timer? _retry;
+  Timer? _shareRetry;
+  bool _foreground = true;
+  bool _reportingShares = false;
+  bool _shareFlushRequested = false;
   bool _disposed = false;
   bool _pairingLost = false;
 
@@ -61,7 +65,21 @@ class AppModel extends ChangeNotifier {
   Future<void> start() async {
     _booth = await settings.load();
     if (_disposed) return;
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(connect()));
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _foreground = true;
+        unawaited(connect());
+      },
+      onHide: () {
+        _foreground = false;
+        _retry?.cancel();
+        _shareRetry?.cancel();
+        if (_booth.isPaired) {
+          _replaceClient(null);
+          _setState(LinkState.offline);
+        }
+      },
+    );
     if (!_booth.isPaired) {
       _setState(LinkState.unpaired);
       return;
@@ -71,7 +89,7 @@ class AppModel extends ChangeNotifier {
 
   /// Finds the server and makes it the live connection.
   Future<void> connect() {
-    if (_disposed) return Future.value();
+    if (_disposed || !_foreground) return Future.value();
     final active = _connection;
     return active ?? _runConnection(_connect);
   }
@@ -88,7 +106,7 @@ class AppModel extends ChangeNotifier {
   }
 
   Future<void> _connect() async {
-    if (_disposed || _state == LinkState.starting && !_booth.isPaired) return;
+    if (_disposed || !_foreground || _state == LinkState.starting && !_booth.isPaired) return;
     if (!_booth.isPaired) {
       _setState(LinkState.unpaired);
       return;
@@ -103,13 +121,14 @@ class AppModel extends ChangeNotifier {
     if (checkedSaved) {
       try {
         await live!.checkConnection();
+        unawaited(_flushShares());
         return;
       } on UnauthorizedException catch (error) {
         rejected = error;
       } catch (_) {
         // The existing connection no longer answers; locate the paired PC.
       }
-      if (_disposed) return;
+      if (_disposed || !_foreground) return;
     }
     _replaceClient(null);
     _setState(LinkState.connecting);
@@ -124,12 +143,13 @@ class AppModel extends ChangeNotifier {
         if (client.address.toString() != _booth.address) {
           _booth = await settings.saveAddress(client.address.toString());
         }
-        if (_disposed) {
+        if (_disposed || !_foreground) {
           client.close();
           return;
         }
         _replaceClient(client);
         _setState(LinkState.online);
+        unawaited(_flushShares());
         return;
       }
     } on UnauthorizedException {
@@ -138,7 +158,7 @@ class AppModel extends ChangeNotifier {
     } catch (_) {
       client?.close();
     }
-    if (!_disposed) {
+    if (!_disposed && _foreground) {
       _setState(LinkState.offline);
       _retry = Timer(const Duration(seconds: 15), () {
         if (WidgetsBinding.instance.lifecycleState ==
@@ -146,6 +166,61 @@ class AppModel extends ChangeNotifier {
           unawaited(connect());
         }
       });
+    }
+  }
+
+  /// Queues completed sends even when the booth PC is unreachable.
+  Future<void> reportShared(String? serverId, Iterable<String> ids) async {
+    if (serverId == null) return;
+    try {
+      await settings.enqueueShares(serverId, ids);
+    } catch (error) {
+      debugPrint('Reader could not save a share report: $error');
+    }
+    unawaited(_flushShares());
+  }
+
+  Future<void> _flushShares() async {
+    final client = _server;
+    final serverId = _booth.serverId;
+    if (!_foreground || _disposed || client == null || serverId == null) return;
+    if (_reportingShares) {
+      _shareFlushRequested = true;
+      return;
+    }
+    _shareRetry?.cancel();
+    _reportingShares = true;
+    var retry = false;
+    try {
+      final pending = await settings.pendingShares(serverId);
+      for (var offset = 0; offset < pending.length && identical(client, _server); offset += 8) {
+        await Future.wait(pending.skip(offset).take(8).map((id) async {
+          try {
+            await client.markShared(id);
+            await settings.removeShare(serverId, id);
+          } catch (_) {
+            retry = true;
+          }
+        }));
+        if (retry) break;
+      }
+      retry = retry || (await settings.pendingShares(serverId)).isNotEmpty;
+    } catch (error) {
+      debugPrint('Reader could not update its share queue: $error');
+      retry = true;
+    } finally {
+      _reportingShares = false;
+    }
+    final flushRequested = _shareFlushRequested;
+    _shareFlushRequested = false;
+    if (_disposed || !_foreground || _server == null) return;
+    if (flushRequested || !identical(client, _server)) {
+      unawaited(_flushShares());
+    } else if (retry) {
+      _shareRetry = Timer(
+        const Duration(seconds: 3),
+        () => unawaited(_flushShares()),
+      );
     }
   }
 
@@ -276,6 +351,7 @@ class AppModel extends ChangeNotifier {
     _disposed = true;
     _lifecycle?.dispose();
     _retry?.cancel();
+    _shareRetry?.cancel();
     _server?.close();
     monitor.dispose();
     super.dispose();
