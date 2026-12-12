@@ -34,6 +34,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   final _scroll = ScrollController();
   List<Video> _videos = [];
+  final ValueNotifier<List<Video>> _videosNotifier = ValueNotifier(const []);
 
   /// How many leading entries of [_videos] came from the newest server page.
   /// Live updates replace only those, so loaded older pages are kept.
@@ -84,6 +85,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     _disposed = true;
     app.removeListener(_onAppChanged);
     _scroll.dispose();
+    _videosNotifier.dispose();
     _stopLive();
     super.dispose();
   }
@@ -328,6 +330,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (id is! String) return;
     if (message['type'] == 'deleted') {
       _removeIds({id});
+    } else if (message['type'] == 'cloudStatus') {
+      final status = message['cloudStatus'] as String?;
+      final shareUrl = message['cloudShareUrl'] as String?;
+      if (!mounted) return;
+      setState(() {
+        _videos = [
+          for (final video in _videos)
+            if (video.id == id)
+              video.copyWith(cloudStatus: status, cloudShareUrl: shareUrl)
+            else
+              video,
+        ];
+        _videosNotifier.value = _videos;
+      });
     } else if (message['type'] == 'added' || message['type'] == 'updated') {
       unawaited(_refresh(reset: false, showSpinner: false));
     }
@@ -451,6 +467,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   void _openQr(Video video) {
     final index = _videos.indexWhere((v) => v.id == video.id);
+    _videosNotifier.value = List.of(_videos);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -458,6 +475,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
           app: app,
           videos: List.of(_videos),
           initialIndex: index < 0 ? 0 : index,
+          videosListenable: _videosNotifier,
         ),
       ),
     );

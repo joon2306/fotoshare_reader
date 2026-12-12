@@ -211,6 +211,18 @@ class ServerClient {
     throw _responseError(response.statusCode, _errorText(response));
   });
 
+  /// Asks the PC to move [videoId] to the front of the cloud upload queue.
+  /// Best-effort and non-blocking so QR rendering never waits on it.
+  Future<void> prioritizeCloudUpload(String videoId) async {
+    try {
+      await _http
+          .post(_api(['videos', videoId, 'prioritize']), headers: _authHeaders)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Best-effort only.
+    }
+  }
+
   Future<List<RecorderStatus>> recorderStatuses() async {
     final body = await _get(_api(['devices', 'status']));
     return [

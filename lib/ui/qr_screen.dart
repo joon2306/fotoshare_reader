@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -17,11 +18,13 @@ class QrScreen extends StatefulWidget {
     required this.app,
     required this.videos,
     required this.initialIndex,
+    this.videosListenable,
   });
 
   final AppModel app;
   final List<Video> videos;
   final int initialIndex;
+  final ValueListenable<List<Video>>? videosListenable;
 
   @override
   State<QrScreen> createState() => _QrScreenState();
@@ -33,6 +36,8 @@ class _QrScreenState extends State<QrScreen> {
   );
   late final AppLifecycleListener _lifecycle;
   bool _checking = true;
+  bool _useLocalWifi = false;
+  late int _currentIndex = widget.initialIndex;
 
   @override
   void initState() {
@@ -41,9 +46,24 @@ class _QrScreenState extends State<QrScreen> {
       onResume: () => unawaited(_checkConnection()),
     );
     widget.app.native.setBoostBrightness(true);
+    _prioritize(_currentIndex);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_checkConnection());
     });
+  }
+
+  List<Video> get _currentVideos => widget.videosListenable?.value ?? widget.videos;
+
+  void _prioritize(int index) {
+    final list = _currentVideos;
+    if (index < 0 || index >= list.length) return;
+    final video = list[index];
+    if (video.cloudShareUrl != null) {
+      final server = widget.app.server;
+      if (server != null) {
+        unawaited(server.prioritizeCloudUpload(video.id));
+      }
+    }
   }
 
   Future<void> _checkConnection() async {
@@ -61,37 +81,87 @@ class _QrScreenState extends State<QrScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Share QR code')),
-    body: ListenableBuilder(
-      listenable: widget.app,
-      builder: (context, _) => PageView.builder(
-        controller: _pages,
-        itemCount: widget.videos.length,
-        itemBuilder: (context, index) => _QrPage(
-          app: widget.app,
-          video: widget.videos[index],
-          checking: _checking,
+  Widget build(BuildContext context) {
+    final listenable = widget.videosListenable;
+    Widget buildScaffold(List<Video> videos) {
+      final currentVideo =
+          (_currentIndex >= 0 && _currentIndex < videos.length)
+          ? videos[_currentIndex]
+          : null;
+      final hasCloud = currentVideo?.cloudShareUrl != null;
+
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Share QR code'),
+          actions: [
+            if (hasCloud)
+              TextButton(
+                onPressed: () => setState(() => _useLocalWifi = !_useLocalWifi),
+                child: Text(
+                  _useLocalWifi ? 'Use Cloud QR' : 'Use Booth Wi-Fi QR instead',
+                ),
+              ),
+          ],
         ),
-      ),
-    ),
-  );
+        body: ListenableBuilder(
+          listenable: widget.app,
+          builder: (context, _) => PageView.builder(
+            controller: _pages,
+            itemCount: videos.length,
+            onPageChanged: (index) {
+              setState(() => _currentIndex = index);
+              _prioritize(index);
+            },
+            itemBuilder: (context, index) => _QrPage(
+              app: widget.app,
+              video: videos[index],
+              checking: _checking,
+              useLocalWifi: _useLocalWifi,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (listenable == null) {
+      return buildScaffold(widget.videos);
+    }
+    return ValueListenableBuilder<List<Video>>(
+      valueListenable: listenable,
+      builder: (context, videos, _) => buildScaffold(videos),
+    );
+  }
 }
+
+String? _cloudStatusLabel(String? status) => switch (status) {
+  'queued' || 'transcoding' || 'uploading' =>
+    'Syncing to cloud… (guest can scan now)',
+  'ready' => 'Ready online',
+  'failed' =>
+    'PC offline — guest can scan now; video will appear once PC is online',
+  _ => null,
+};
 
 class _QrPage extends StatelessWidget {
   const _QrPage({
     required this.app,
     required this.video,
     required this.checking,
+    required this.useLocalWifi,
   });
 
   final AppModel app;
   final Video video;
   final bool checking;
+  final bool useLocalWifi;
 
   @override
   Widget build(BuildContext context) {
-    final shareUri = checking ? null : app.shareUri(video);
+    final useCloud = video.cloudShareUrl != null && !useLocalWifi;
+    final qrData = useCloud
+        ? video.cloudShareUrl
+        : (checking ? null : app.shareUri(video)?.toString());
+    final statusLabel = useCloud ? _cloudStatusLabel(video.cloudStatus) : null;
     final when = video.recordedAt;
     final size = math.min(MediaQuery.sizeOf(context).width * 0.8, 320.0);
     return SafeArea(
@@ -101,7 +171,7 @@ class _QrPage extends StatelessWidget {
           children: [
             Expanded(
               child: Center(
-                child: shareUri == null
+                child: qrData == null
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -119,7 +189,7 @@ class _QrPage extends StatelessWidget {
                     : Container(
                         color: Colors.white,
                         child: QrImageView(
-                          data: shareUri.toString(),
+                          data: qrData,
                           size: size,
                           padding: const EdgeInsets.all(20),
                           backgroundColor: Colors.white,
@@ -158,11 +228,17 @@ class _QrPage extends StatelessWidget {
                 ),
               ],
             ),
+            if (statusLabel != null) ...[
+              const SizedBox(height: 8),
+              Chip(label: Text(statusLabel)),
+            ],
             const SizedBox(height: 8),
-            if (shareUri != null)
+            if (qrData != null)
               Text(
-                'Guests join the booth Wi-Fi first, then scan this code. '
-                'If the page does not open, turn off mobile data and scan again.',
+                useCloud
+                    ? 'Guests scan with their camera using their own mobile data — no Wi-Fi needed.'
+                    : 'Guests join the booth Wi-Fi first, then scan this code. '
+                        'If the page does not open, turn off mobile data and scan again.',
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),

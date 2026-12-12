@@ -44,6 +44,8 @@ class Video {
     this.recordedAt,
     this.duration,
     this.thumbnailUrl,
+    this.cloudShareUrl,
+    this.cloudStatus,
   });
 
   final String id;
@@ -55,6 +57,25 @@ class Video {
   final String streamUrl;
   final String downloadUrl;
   final String shareUrl;
+  final String? cloudShareUrl;
+  final String? cloudStatus;
+
+  Video copyWith({
+    String? cloudShareUrl,
+    String? cloudStatus,
+  }) => Video(
+    id: id,
+    eventName: eventName,
+    recordedAt: recordedAt,
+    duration: duration,
+    size: size,
+    thumbnailUrl: thumbnailUrl,
+    streamUrl: streamUrl,
+    downloadUrl: downloadUrl,
+    shareUrl: shareUrl,
+    cloudShareUrl: cloudShareUrl ?? this.cloudShareUrl,
+    cloudStatus: cloudStatus ?? this.cloudStatus,
+  );
 
   factory Video.fromJson(Map<String, dynamic> json) => Video(
     id: json['id'] as String,
@@ -66,6 +87,8 @@ class Video {
     streamUrl: json['streamUrl'] as String,
     downloadUrl: json['downloadUrl'] as String,
     shareUrl: json['shareUrl'] as String,
+    cloudShareUrl: json['cloudShareUrl'] as String?,
+    cloudStatus: json['cloudStatus'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +101,8 @@ class Video {
     'streamUrl': streamUrl,
     'downloadUrl': downloadUrl,
     'shareUrl': shareUrl,
+    'cloudShareUrl': cloudShareUrl,
+    'cloudStatus': cloudStatus,
   };
 }
 
