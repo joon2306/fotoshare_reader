@@ -80,9 +80,11 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     settings = SettingsStore();
     native = _TestNative();
-    testCacheDir = Directory(
-      'D:/temp/fotoshare_qr_test_${DateTime.now().microsecondsSinceEpoch}',
-    )..createSync(recursive: true);
+    testCacheDir = Platform.isWindows
+        ? (Directory(
+            'D:/temp/fotoshare_qr_test_${DateTime.now().microsecondsSinceEpoch}',
+          )..createSync(recursive: true))
+        : Directory.systemTemp.createTempSync('fotoshare_qr_test_');
     await settings.savePairing(
       address: 'http://192.168.43.20:8080',
       token: 'reader',
